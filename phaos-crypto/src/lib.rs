@@ -7,7 +7,7 @@ pub mod keys;
 pub mod transcript;
 pub mod identity;
 
-pub use aead::{CryptoError, TrafficKeys};
+pub use aead::{random_nonce, CryptoError, TrafficKeys};
 pub use keys::{derive_traffic_keys, encapsulate_to, ClientKeys, Encapsulated, HybridKeyExchange, ServerKeys};
 pub use transcript::Transcript;
 pub use identity::Identity;

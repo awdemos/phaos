@@ -50,6 +50,25 @@ impl ServerKeys {
         self.kem_ek.to_bytes().to_vec()
     }
 
+    /// Serialized ML-KEM-768 decapsulation key seed (64 bytes) — for v1
+    /// static-key simulation; identity provisioning is deferred.
+    pub fn kem_dk_bytes(&self) -> Vec<u8> {
+        self.kem_dk.to_seed().expect("seeded decapsulation key").to_vec()
+    }
+
+    /// X25519 static secret (32 bytes) — for v1 static-key simulation.
+    pub fn x_sk_bytes(&self) -> [u8; 32] {
+        self.x_sk.to_bytes()
+    }
+
+    /// Reconstruct server-side ephemeral state from persisted key material.
+    pub fn from_parts(x_sk: [u8; 32], kem_dk_bytes: &[u8]) -> Self {
+        let seed: [u8; 64] = kem_dk_bytes.try_into().expect("64-byte KEM seed");
+        let kem_dk = DecapsulationKey::<MlKem768>::from_seed(seed.into());
+        let kem_ek = kem_dk.encapsulation_key().clone();
+        ServerKeys { x_sk: StaticSecret::from(x_sk), kem_ek, kem_dk }
+    }
+
     /// Decapsulation side of the handshake. Given the payload produced by the
     /// client and the handshake transcript, derive the shared secret.
     pub fn decrypt(&self, enc: &Encapsulated, transcript: &[u8]) -> HybridKeyExchange {
