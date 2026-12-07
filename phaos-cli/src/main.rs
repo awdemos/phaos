@@ -34,9 +34,9 @@ enum Cmd {
         /// Number of iterations.
         #[arg(long, default_value = "100")]
         iters: usize,
-        /// Distance in km (socl-sim only).
-        #[arg(long, default_value = "100")]
-        distance_km: f64,
+        /// Distance in meters for the simulated speed-of-light floor.
+        #[arg(long, default_value = "100000")]
+        distance_m: u64,
     },
 }
 
@@ -46,7 +46,7 @@ async fn main() {
     match cli.cmd {
         Cmd::Listen { port } => cmd_listen(port).await,
         Cmd::Send { to, message } => cmd_send(to, message).await,
-        Cmd::Bench { mode, iters, distance_km } => cmd_bench(&mode, iters, distance_km).await,
+        Cmd::Bench { mode, iters, distance_m } => cmd_bench(&mode, iters, distance_m).await,
     }
 }
 
@@ -68,7 +68,7 @@ async fn cmd_send(to: SocketAddr, message: String) {
     socket.send_to(&datagram, to).await.expect("send");
 }
 
-async fn cmd_bench(mode: &str, iters: usize, distance_km: f64) {
+async fn cmd_bench(mode: &str, iters: usize, distance_m: u64) {
     match mode {
         "loopback" => {
             use tokio::net::UdpSocket;
@@ -92,17 +92,69 @@ async fn cmd_bench(mode: &str, iters: usize, distance_km: f64) {
             let total: f64 = lat.iter().sum();
             let throughput = iters as f64 / (total / 1e6);
             println!("mode=loopback iters={}", iters);
-            println!("p50={:.1}us p99={:.1}us mean={:.1}us throughput={:.1} msg/s", p50, p99, total / iters as f64, throughput);
+            println!("phaos p50={:.1}us p99={:.1}us mean={:.1}us throughput={:.1} msg/s", p50, p99, total / iters as f64, throughput);
+
+            // TCP loopback baseline (std::net::TcpStream), same sample count.
+            let (tcp_p50, tcp_p99, tcp_mean, tcp_throughput) = tcp_loopback(iters);
+            println!("tcp   p50={:.1}us p99={:.1}us mean={:.1}us throughput={:.1} msg/s", tcp_p50, tcp_p99, tcp_mean, tcp_throughput);
+
+            // Simulated speed-of-light floor for the given distance (not a measured result).
+            let c = 299_792_458.0_f64;
+            let one_way_s = distance_m as f64 / c;
+            println!("distance_m={}  simulated speed-of-light floor (simulated, NOT a measured result)", distance_m);
+            println!("one-way floor = {:.1} µs   round-trip floor = {:.1} µs (c = 299,792,458 m/s)", one_way_s * 1e6, one_way_s * 2.0 * 1e6);
         }
         "socl-sim" => {
-            // Simulated speed-of-light floor in fiber optic (~2.0e8 m/s).
-            let c_fiber = 2.0e8;
-            let one_way = distance_km * 1000.0 / c_fiber * 1e6; // µs
-            let roundtrip = one_way * 2.0;
+            let c = 299_792_458.0_f64;
+            let one_way_s = distance_m as f64 / c;
             println!("mode=socl-sim (simulated, not a measured result)");
-            println!("distance={:.1} km  one-way floor = {:.1} µs (fiber c≈2.0e8 m/s)", distance_km, one_way);
-            println!("round-trip floor = {:.1} µs", roundtrip);
+            println!("distance_m={}  one-way floor = {:.1} µs  round-trip floor = {:.1} µs (c = 299,792,458 m/s)", distance_m, one_way_s * 1e6, one_way_s * 2.0 * 1e6);
         }
         _ => unreachable!(),
     }
+}
+
+/// TCP loopback comparison using std::net::TcpStream (same sample count as phaos).
+fn tcp_loopback(iters: usize) -> (f64, f64, f64, f64) {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Instant;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind tcp listener");
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            let mut buf = [0u8; 64];
+            loop {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if s.write_all(&buf[..n]).is_err() { break; }
+                    }
+                }
+            }
+        }
+    });
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    let msg = b"bench-ping";
+    let mut lat = Vec::with_capacity(iters);
+    for _ in 0..iters {
+        let start = Instant::now();
+        stream.write_all(msg).unwrap();
+        let mut buf = [0u8; 64];
+        let mut got = 0usize;
+        while got < msg.len() {
+            let n = stream.read(&mut buf[got..]).unwrap();
+            if n == 0 { break; }
+            got += n;
+        }
+        lat.push(start.elapsed().as_secs_f64() * 1e6);
+    }
+    drop(stream);
+    let _ = server.join();
+    lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let p50 = lat[lat.len() / 2];
+    let p99 = lat[(lat.len() as f64 * 0.99).min(lat.len() as f64 - 1.0) as usize];
+    let total: f64 = lat.iter().sum();
+    let throughput = iters as f64 / (total / 1e6);
+    (p50, p99, total / iters as f64, throughput)
 }
