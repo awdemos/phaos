@@ -6,3 +6,9 @@ edition = "2021"
 [lib]
 name = "phaos_proto"
 path = "src/lib.rs"
+
+[dependencies]
+phaos-core = { path = "../phaos-core" }
+
+[dev-dependencies]
+phaos-core = { path = "../phaos-core" }
