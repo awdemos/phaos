@@ -79,3 +79,29 @@ fn test_rejects_short_header() {
     let err = phaos_core::decode_frame(&[0u8; 10]).unwrap_err();
     assert!(matches!(err, FrameError::ShortHeader));
 }
+
+/// Deterministic fuzz: 10000 pseudo-random inputs must never panic decode_frame.
+#[test]
+fn test_decode_frame_no_panic_on_garbage() {
+    let mut state = 0x9E3779B97F4A7C15u64;
+    let mut rand = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for i in 0..10000 {
+        let len = (rand() % 2200) as usize;
+        let mut bytes = vec![0u8; len];
+        for (j, b) in bytes.iter_mut().enumerate() {
+            *b = ((rand() >> (j % 8 * 5)) & 0xFF) as u8;
+        }
+        if len >= 2 && i % 3 == 0 {
+            bytes[0] = b'P';
+            bytes[1] = b'H';
+        }
+        // decode_header and decode_frame must return Ok/Err, never panic.
+        let _ = phaos_core::frame::decode_header(&bytes);
+        let _ = phaos_core::frame::decode_frame(&bytes);
+    }
+}

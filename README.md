@@ -43,6 +43,26 @@ Payload layout (encrypted section): `kem_ct (1088) || client_x25519_pub (32) || 
 - **AEAD**: ChaCha20-Poly1305.
 - **Not used**: Ed25519 — identity uses ML-DSA-87 + ECDSA P-384 instead.
 
+## CLI
+
+```
+# terminal 1 — listener; prints the ephemeral receiver public material:
+phaos listen --port 8080
+# x25519_pub_hex=... kem_ek_hex=...
+
+# terminal 2 — sender; pass the printed public material:
+phaos send --to 127.0.0.1:8080 --message "hello" \
+  --receiver-x-pub <x25519_pub_hex> --receiver-kem-ek <kem_ek_hex>
+
+# bench (loopback + TCP baseline + labeled simulated speed-of-light floor):
+phaos bench --mode loopback --iters 1000 --distance-m 100000
+```
+
+All keys are ephemeral, generated per invocation, and never persisted.
+`listen` prints the ephemeral public material to stdout; the key material is
+never written to disk or transmitted. The sender must be given that public
+material explicitly — there is no static or embedded identity.
+
 ## Deployment target
 
 Overlay networks: agent fleets, service meshes, and machine-to-machine control
@@ -84,8 +104,9 @@ labeled as such in every output. It is not a measured result.
 ## What v1 does NOT do
 
 - **No 0-RTT resumption** — no session resumption/0-RTT path in v1.
-- **No identity provisioning** — the receiver identity is a static embedded
-  constant standing in for a published identity; no real provisioning flow.
+- **No identity provisioning** — each invocation generates ephemeral key
+  material at startup and prints its public material; there is no real
+  provisioning flow, no static receiver identity, and no session resumption.
 - **No public-internet validation** — targeting overlay networks; the public
   internet is not validated or supported.
 - **No fragmentation/reassembly across MTU** — payloads capped at 1400 bytes;

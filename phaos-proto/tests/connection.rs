@@ -40,7 +40,7 @@ fn test_rejects_oversized_payload() {
     assert!(matches!(err, ProtoError::OversizedPayload));
 
     let mut rx = Connection::new_incoming(1);
-    let mut f = frame_for(1, 0, &vec![0u8; 1]);
+    let mut f = frame_for(1, 0, &[0u8; 1]);
     f.payload = vec![0u8; 1500];
     f.header.payload_len = 1500;
     let err = rx.recv_frame(f).unwrap_err();

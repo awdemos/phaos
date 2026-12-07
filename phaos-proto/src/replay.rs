@@ -28,18 +28,14 @@ impl ReplayWindow {
 
     /// mark seq seen; returns false if already present
     pub fn mark(&mut self, seq: u16) -> bool {
-        if self.received.insert(seq) {
-            true
-        } else {
-            false
-        }
+        self.received.insert(seq)
     }
 
     /// advance contiguous watermark past `seq` (caller ensures in-order)
     pub fn advance_past(&mut self, upto: u16) {
         self.high_water = upto.wrapping_add(1);
         self.received.retain(|&s| {
-            let fwd = s.wrapping_sub(self.high_water) as u16;
+            let fwd = s.wrapping_sub(self.high_water);
             fwd > 0 && (fwd as usize) < self.window
         });
     }

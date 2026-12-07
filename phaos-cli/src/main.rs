@@ -25,6 +25,12 @@ enum Cmd {
         /// Message to send.
         #[arg(long)]
         message: String,
+        /// Receiver's X25519 public key (hex).
+        #[arg(long)]
+        receiver_x_pub: String,
+        /// Receiver's ML-KEM-768 encapsulation key (hex).
+        #[arg(long)]
+        receiver_kem_ek: String,
     },
     /// Measure round-trip latency (loopback) or print a simulated speed-of-light floor.
     Bench {
@@ -32,12 +38,21 @@ enum Cmd {
         #[arg(long, value_parser = ["loopback", "socl-sim"])]
         mode: String,
         /// Number of iterations.
-        #[arg(long, default_value = "100")]
-        iters: usize,
+        #[arg(long, default_value = "100", value_parser = clap::value_parser!(u32).range(1..=100_000))]
+        iters: u32,
         /// Distance in meters for the simulated speed-of-light floor.
         #[arg(long, default_value = "100000")]
         distance_m: u64,
     },
+}
+
+/// Replace control characters (and ESC/ANSI sequences) with '?' so that
+/// attacker-controlled plaintext printed by `phaos listen` cannot inject
+/// terminal escape sequences.
+fn sanitize(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
 }
 
 #[tokio::main]
@@ -45,25 +60,44 @@ async fn main() {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Listen { port } => cmd_listen(port).await,
-        Cmd::Send { to, message } => cmd_send(to, message).await,
-        Cmd::Bench { mode, iters, distance_m } => cmd_bench(&mode, iters, distance_m).await,
+        Cmd::Send { to, message, receiver_x_pub, receiver_kem_ek } => {
+            cmd_send(to, message, receiver_x_pub, receiver_kem_ek).await
+        }
+        Cmd::Bench { mode, iters, distance_m } => cmd_bench(&mode, iters as usize, distance_m).await,
     }
 }
 
 async fn cmd_listen(port: u16) {
     use tokio::net::UdpSocket;
+    use phaos_cli::commands;
+
+    // Ephemeral v1 keypair — generated per invocation, never persisted.
+    let server = phaos_crypto::ServerKeys::generate();
+    let x_pub = server.x25519_public();
+    let kem_ek = server.kem_ek_bytes();
+    println!("x25519_pub_hex={}", commands::hex_encode(&x_pub));
+    println!("kem_ek_hex={}", commands::hex_encode(&kem_ek));
+    eprintln!("listening on 127.0.0.1:{} ... (ephemeral keys; public material printed above)", port);
+
     let socket = UdpSocket::bind(("127.0.0.1", port)).await.expect("bind");
-    eprintln!("listening on 127.0.0.1:{} ...", port);
     loop {
-        if let Some((text, _from)) = phaos_cli::commands::handle_once_unwrapped(&socket).await.unwrap() {
-            println!("{}", text);
+        match commands::handle_once_unwrapped(&socket, &server).await {
+            Ok(Some((text, _from))) => println!("{}", sanitize(&text)),
+            Ok(None) => {}
+            Err(_) => {}
         }
     }
 }
 
-async fn cmd_send(to: SocketAddr, message: String) {
+async fn cmd_send(to: SocketAddr, message: String, receiver_x_pub: String, receiver_kem_ek: String) {
     use tokio::net::UdpSocket;
-    let datagram = phaos_cli::commands::build_datagram(&message, 1, 0).expect("build datagram");
+    use phaos_cli::commands;
+
+    let x_pub_bytes = commands::hex_bytes(&receiver_x_pub).expect("invalid receiver_x_pub hex");
+    let x_pub: [u8; 32] = x_pub_bytes.try_into().expect("receiver_x_pub must be 32 bytes");
+    let kem_ek = commands::hex_bytes(&receiver_kem_ek).expect("invalid receiver_kem_ek hex");
+
+    let datagram = commands::build_datagram(&message, 1, 0, &x_pub, &kem_ek).expect("build datagram");
     let socket = UdpSocket::bind("127.0.0.1:0").await.expect("bind");
     socket.send_to(&datagram, to).await.expect("send");
 }
@@ -72,21 +106,32 @@ async fn cmd_bench(mode: &str, iters: usize, distance_m: u64) {
     match mode {
         "loopback" => {
             use tokio::net::UdpSocket;
+            use phaos_cli::commands;
+
+            // Ephemeral receiver keypair for the bench process.
+            let server = phaos_crypto::ServerKeys::generate();
+            let x_pub = server.x25519_public();
+            let kem_ek = server.kem_ek_bytes();
+
             let listener = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let task = tokio::spawn(async move {
                 loop {
-                    let _ = phaos_cli::commands::handle_once(&listener).await;
+                    let _ = commands::handle_once(&listener, &server).await;
                 }
             });
             let mut lat = Vec::with_capacity(iters);
             for _ in 0..iters {
                 let start = Instant::now();
-                let _ = phaos_cli::commands::client_roundtrip(addr, "bench-ping").await;
+                let _ = commands::client_roundtrip(addr, "bench-ping", &x_pub, &kem_ek).await;
                 lat.push(start.elapsed().as_secs_f64() * 1e6); // µs
             }
             task.abort();
             lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            if lat.is_empty() {
+                println!("mode=loopback iters=0 (no iterations)");
+                return;
+            }
             let p50 = lat[lat.len() / 2];
             let p99 = lat[(lat.len() as f64 * 0.99).min(lat.len() as f64 - 1.0) as usize];
             let total: f64 = lat.iter().sum();
@@ -152,6 +197,9 @@ fn tcp_loopback(iters: usize) -> (f64, f64, f64, f64) {
     drop(stream);
     let _ = server.join();
     lat.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if lat.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
     let p50 = lat[lat.len() / 2];
     let p99 = lat[(lat.len() as f64 * 0.99).min(lat.len() as f64 - 1.0) as usize];
     let total: f64 = lat.iter().sum();
