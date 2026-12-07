@@ -726,6 +726,7 @@ dependencies = [
  "phaos-core",
  "phaos-crypto",
  "phaos-proto",
+ "sha2 0.10.9",
  "tokio",
 ]
 
@@ -751,6 +752,9 @@ dependencies = [
 [[package]]
 name = "phaos-proto"
 version = "0.1.0"
+dependencies = [
+ "phaos-core",
+]
 
 [[package]]
 name = "pin-project-lite"
