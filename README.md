@@ -90,7 +90,6 @@ labeled as such in every output. It is not a measured result.
   internet is not validated or supported.
 - **No fragmentation/reassembly across MTU** — payloads capped at 1400 bytes;
   no fragmentation.
-- **No real identity provisioning** — same as identity provisioning above.
 
 ## License
 
