@@ -1,0 +1,15 @@
+[package]
+name = "phaos-cli"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "phaos-cli"
+path = "src/main.rs"
+
+[dependencies]
+phaos-core = { path = "../phaos-core" }
+phaos-proto = { path = "../phaos-proto" }
+phaos-crypto = { path = "../phaos-crypto" }
+clap = { version = "4.5", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
