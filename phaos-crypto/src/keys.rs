@@ -50,17 +50,6 @@ impl ServerKeys {
         self.kem_ek.to_bytes().to_vec()
     }
 
-    /// Serialized ML-KEM-768 decapsulation key seed (64 bytes) — for v1
-    /// static-key simulation; identity provisioning is deferred.
-    pub fn kem_dk_bytes(&self) -> Vec<u8> {
-        self.kem_dk.to_seed().expect("seeded decapsulation key").to_vec()
-    }
-
-    /// X25519 static secret (32 bytes) — for v1 static-key simulation.
-    pub fn x_sk_bytes(&self) -> [u8; 32] {
-        self.x_sk.to_bytes()
-    }
-
     /// Reconstruct server-side ephemeral state from persisted key material.
     pub fn from_parts(x_sk: [u8; 32], kem_dk_bytes: &[u8]) -> Result<Self, crate::aead::CryptoError> {
         let seed: [u8; 64] = kem_dk_bytes.try_into()
@@ -118,21 +107,22 @@ pub fn encapsulate_to(
     server_kem_ek_bytes: &[u8],
     client: &ClientKeys,
     transcript: &[u8],
-) -> (Encapsulated, HybridKeyExchange) {
+) -> Result<(Encapsulated, HybridKeyExchange), crate::aead::CryptoError> {
     let server_x = X25519PublicKey::from(*server_x_pub);
     let x_ss = client.x_sk.diffie_hellman(&server_x);
 
     let server_ek = EncapsulationKey::<MlKem768>::new_from_bytes(server_kem_ek_bytes)
-        .expect("valid KEM encapsulation key");
+        .map_err(|_| crate::aead::CryptoError::InvalidKeyLength)?;
     let (kem_ct, kem_ss_raw) = server_ek.encapsulate();
-    let kem_ss: [u8; 32] = kem_ss_raw.as_slice().try_into().expect("32-byte KEM shared key");
+    let kem_ss: [u8; 32] = kem_ss_raw.as_slice().try_into()
+        .map_err(|_| crate::aead::CryptoError::DecapsulationFailed)?;
 
     let enc = Encapsulated {
         kem_ct: kem_ct.to_vec(),
         x25519_pub: X25519PublicKey::from(&client.x_sk).to_bytes(),
     };
     let shared = HybridKeyExchange::from_parts(x_ss.as_bytes(), &kem_ss, transcript);
-    (enc, shared)
+    Ok((enc, shared))
 }
 
 /// Direction-aware HKDF-SHA256 traffic-key derivation.

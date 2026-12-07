@@ -29,7 +29,7 @@ fn test_send_and_recv_ordered() {
     let r1 = rx.recv_frame(f1).expect("recv ok");
     assert_eq!(r0.payload, b"hello");
     assert_eq!(r1.payload, b"world");
-    assert_eq!(rx.ack_range(), 1);
+    assert_eq!(rx.ack_range(), Some(1));
 }
 
 #[test]

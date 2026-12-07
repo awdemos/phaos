@@ -51,7 +51,17 @@ enum Cmd {
 /// terminal escape sequences.
 fn sanitize(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| {
+            if c.is_control()
+                || matches!(c,
+                    '\u{200B}'..='\u{200F}' |  // zero-width spaces/joiners/directional marks
+                    '\u{202A}'..='\u{202E}' |  // bidi embeddings/overrides
+                    '\u{2060}'..='\u{2064}' |  // word joiners / invisible separators
+                    '\u{FEFF}'..='\u{FEFF}' |  // BOM / zero-width no-break space
+                    '\u{FFF9}'..='\u{FFFB}'    // functional-use area
+                )
+            { '?' } else { c }
+        })
         .collect()
 }
 
@@ -93,11 +103,23 @@ async fn cmd_send(to: SocketAddr, message: String, receiver_x_pub: String, recei
     use tokio::net::UdpSocket;
     use phaos_cli::commands;
 
-    let x_pub_bytes = commands::hex_bytes(&receiver_x_pub).expect("invalid receiver_x_pub hex");
-    let x_pub: [u8; 32] = x_pub_bytes.try_into().expect("receiver_x_pub must be 32 bytes");
-    let kem_ek = commands::hex_bytes(&receiver_kem_ek).expect("invalid receiver_kem_ek hex");
+    let x_pub_bytes = commands::hex_bytes(&receiver_x_pub).unwrap_or_else(|e| {
+        eprintln!("error: invalid --receiver-x-pub hex: {e}");
+        std::process::exit(2);
+    });
+    let x_pub: [u8; 32] = x_pub_bytes.try_into().unwrap_or_else(|_| {
+        eprintln!("error: --receiver-x-pub must be 32 bytes (64 hex chars)");
+        std::process::exit(2);
+    });
+    let kem_ek = commands::hex_bytes(&receiver_kem_ek).unwrap_or_else(|e| {
+        eprintln!("error: invalid --receiver-kem-ek hex: {e}");
+        std::process::exit(2);
+    });
 
-    let datagram = commands::build_datagram(&message, 1, 0, &x_pub, &kem_ek).expect("build datagram");
+    let datagram = commands::build_datagram(&message, 1, 0, &x_pub, &kem_ek).unwrap_or_else(|e| {
+        eprintln!("error: {e}");
+        std::process::exit(2);
+    });
     let socket = UdpSocket::bind("127.0.0.1:0").await.expect("bind");
     socket.send_to(&datagram, to).await.expect("send");
 }

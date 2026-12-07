@@ -155,12 +155,13 @@ impl Connection {
         }
     }
 
-    pub fn ack_range(&mut self) -> u16 {
-        // high-water mark: last contiguous received seq (wrapping, 0 if none received)
+    /// High-water mark: last contiguous received seq. Returns `None` when no
+    /// in-order frames have been received yet (rx_next == 0 and no buffer).
+    pub fn ack_range(&mut self) -> Option<u16> {
         if self.rx_next == 0 && self.received.is_empty() {
-            0
+            None
         } else {
-            self.rx_next.wrapping_sub(1)
+            Some(self.rx_next.wrapping_sub(1))
         }
     }
 
@@ -173,6 +174,11 @@ impl Connection {
             return true;
         }
         self.received.contains(&seq)
+    }
+
+    /// Drain in-order buffered frames (payloads buffered ahead of the window).
+    pub fn drain_rx_buffer(&mut self) -> Vec<Frame> {
+        self.rx_buffer.drain(..).collect()
     }
 
     pub fn close(mut self) -> Self {
