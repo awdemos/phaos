@@ -20,17 +20,29 @@ impl Reassembly {
         self.next_expected
     }
 
+    /// Window cap for ahead-of-expected buffering. Frames further than this
+    /// many seqs ahead are rejected (mirrors the replay window in Connection).
+    const MAX_BUFFER: usize = 16;
+
     pub fn insert(&mut self, frame: Frame) -> bool {
         let seq = frame.header.seq;
-        if seq == self.next_expected {
+        let forward = seq.wrapping_sub(self.next_expected);
+        // Too-far-ahead frames are dropped (DoS guard), and stale/behind frames too.
+        if forward == 0 {
             self.next_expected = self.next_expected.wrapping_add(1);
             self.delivered.push_back(frame);
             self.drain_buffered();
-            true
-        } else {
-            self.buffer.insert(seq, frame);
-            false
+            return true;
         }
+        // Behind already-expected (wrap) or too far ahead: drop.
+        if forward >= Self::MAX_BUFFER as u16 {
+            return false;
+        }
+        if self.buffer.len() >= Self::MAX_BUFFER {
+            return false;
+        }
+        self.buffer.insert(seq, frame);
+        false
     }
 
     fn drain_buffered(&mut self) {

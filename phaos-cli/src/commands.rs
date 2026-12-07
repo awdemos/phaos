@@ -65,7 +65,8 @@ fn build_client_payload(
         receiver_kem_ek,
         &client_keys,
         &transcript,
-    );
+    )
+    .map_err(|e| format!("encapsulation failed: {e}"))?;
     let keys = derive_traffic_keys(&shared.ss, &transcript);
 
     let nonce = random_nonce();
@@ -104,7 +105,14 @@ pub fn build_datagram(
     if message.len() > MAX_PAYLOAD {
         return Err("message too large".into());
     }
+    if message.len() > MAX_PAYLOAD {
+        return Err("message too large (max payload bytes)".into());
+    }
     let (datagram, _keys) = build_client_payload(message, conn_id, seq, receiver_x_pub, receiver_kem_ek)?;
+    let payload_len = datagram.len() - FRAME_HEADER_LEN;
+    if payload_len > MAX_PAYLOAD {
+        return Err("frame too large for wire format".into());
+    }
     Ok(datagram)
 }
 

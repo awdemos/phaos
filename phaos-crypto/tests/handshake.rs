@@ -24,7 +24,7 @@ fn test_hybrid_exchange_roundtrip() {
         &server.kem_ek_bytes(),
         &client,
         &transcript,
-    );
+    ).expect("encapsulate_to");
     let server_shared = server.decrypt(&enc, &transcript).expect("decrypt");
 
     assert_eq!(client_shared.ss, server_shared.ss);
@@ -44,7 +44,7 @@ fn test_traffic_keys_are_distinct_per_direction() {
         &server.kem_ek_bytes(),
         &client,
         &transcript,
-    );
+    ).expect("encapsulate_to");
     let server_shared = server.decrypt(&enc, &transcript).expect("decrypt");
 
     let client_keys = derive_traffic_keys(&client_shared.ss, &transcript);

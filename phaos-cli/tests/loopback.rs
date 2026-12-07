@@ -65,3 +65,29 @@ async fn test_client_roundtrip_rejects_short_reply() {
     assert!(res.is_err(), "short reply must be rejected");
     rogue.abort();
 }
+
+/// Regression test: oversized message must be rejected by build_datagram.
+#[test]
+fn test_build_datagram_rejects_oversized_message() {
+    use phaos_cli::commands::build_datagram;
+    let server = ServerKeys::generate();
+    let x_pub = server.x25519_public();
+    let kem_ek = server.kem_ek_bytes();
+    // 1400-byte message + 1148-byte overhead exceeds MAX_PAYLOAD(1400)
+    let big = "x".repeat(1400);
+    let res = build_datagram(&big, 1, 0, &x_pub, &kem_ek);
+    assert!(res.is_err());
+    // Sanity check: a 200-byte message is accepted
+    let ok = build_datagram(&"y".repeat(200), 1, 0, &x_pub, &kem_ek);
+    assert!(ok.is_ok());
+}
+
+/// Regression test: invalid KEM encapsulation key bytes must error, not panic.
+#[test]
+fn test_build_datagram_rejects_bad_kem_ek() {
+    use phaos_cli::commands::build_datagram;
+    let server = ServerKeys::generate();
+    let x_pub = server.x25519_public();
+    let res = build_datagram("hello", 1, 0, &x_pub, &[0u8; 7]);
+    assert!(res.is_err());
+}
