@@ -1,0 +1,8 @@
+[package]
+name = "phaos-crypto"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "phaos_crypto"
+path = "src/lib.rs"
