@@ -135,7 +135,7 @@ impl Connection {
             self.rx_next = self.rx_next.wrapping_add(1);
             // purge received entries now behind (in-order acked)
             self.received.retain(|&s| {
-                let fwd = s.wrapping_sub(self.rx_next) as u16;
+                let fwd = s.wrapping_sub(self.rx_next);
                 fwd > 0 && (fwd as usize) < self.config.replay_window
             });
             // drain contiguous buffered frames (their payloads are buffered for delivery)

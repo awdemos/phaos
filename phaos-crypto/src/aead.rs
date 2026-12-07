@@ -7,6 +7,7 @@ use std::fmt;
 #[derive(Debug)]
 pub enum CryptoError {
     DecryptionFailed,
+    DecapsulationFailed,
     InvalidKeyLength,
     InvalidNonceLength,
 }
@@ -15,6 +16,7 @@ impl fmt::Display for CryptoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CryptoError::DecryptionFailed => write!(f, "decryption failed (tag mismatch)"),
+            CryptoError::DecapsulationFailed => write!(f, "KEM decapsulation failed"),
             CryptoError::InvalidKeyLength => write!(f, "invalid key length"),
             CryptoError::InvalidNonceLength => write!(f, "invalid nonce length"),
         }

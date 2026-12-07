@@ -62,21 +62,24 @@ impl ServerKeys {
     }
 
     /// Reconstruct server-side ephemeral state from persisted key material.
-    pub fn from_parts(x_sk: [u8; 32], kem_dk_bytes: &[u8]) -> Self {
-        let seed: [u8; 64] = kem_dk_bytes.try_into().expect("64-byte KEM seed");
+    pub fn from_parts(x_sk: [u8; 32], kem_dk_bytes: &[u8]) -> Result<Self, crate::aead::CryptoError> {
+        let seed: [u8; 64] = kem_dk_bytes.try_into()
+            .map_err(|_| crate::aead::CryptoError::InvalidKeyLength)?;
         let kem_dk = DecapsulationKey::<MlKem768>::from_seed(seed.into());
         let kem_ek = kem_dk.encapsulation_key().clone();
-        ServerKeys { x_sk: StaticSecret::from(x_sk), kem_ek, kem_dk }
+        Ok(ServerKeys { x_sk: StaticSecret::from(x_sk), kem_ek, kem_dk })
     }
 
     /// Decapsulation side of the handshake. Given the payload produced by the
     /// client and the handshake transcript, derive the shared secret.
-    pub fn decrypt(&self, enc: &Encapsulated, transcript: &[u8]) -> HybridKeyExchange {
+    pub fn decrypt(&self, enc: &Encapsulated, transcript: &[u8]) -> Result<HybridKeyExchange, crate::aead::CryptoError> {
         let x_pub = X25519PublicKey::from(enc.x25519_pub);
         let x_ss = self.x_sk.diffie_hellman(&x_pub);
-        let kem_ss = self.kem_dk.decapsulate_slice(&enc.kem_ct).expect("valid KEM ciphertext");
-        let kem_ss: [u8; 32] = kem_ss.as_slice().try_into().expect("32-byte KEM shared key");
-        HybridKeyExchange::from_parts(x_ss.as_bytes(), &kem_ss, transcript)
+        let kem_ss = self.kem_dk.decapsulate_slice(&enc.kem_ct)
+            .map_err(|_| crate::aead::CryptoError::DecapsulationFailed)?;
+        let kem_ss: [u8; 32] = kem_ss.as_slice().try_into()
+            .map_err(|_| crate::aead::CryptoError::DecapsulationFailed)?;
+        Ok(HybridKeyExchange::from_parts(x_ss.as_bytes(), &kem_ss, transcript))
     }
 }
 

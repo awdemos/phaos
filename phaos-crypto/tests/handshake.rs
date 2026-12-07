@@ -1,5 +1,5 @@
 use phaos_crypto::{
-    derive_traffic_keys, encapsulate_to, aead::random_nonce, ClientKeys, Identity, ServerKeys,
+    derive_traffic_keys, encapsulate_to, ClientKeys, Identity, ServerKeys,
     Transcript,
 };
 
@@ -25,7 +25,7 @@ fn test_hybrid_exchange_roundtrip() {
         &client,
         &transcript,
     );
-    let server_shared = server.decrypt(&enc, &transcript);
+    let server_shared = server.decrypt(&enc, &transcript).expect("decrypt");
 
     assert_eq!(client_shared.ss, server_shared.ss);
 }
@@ -45,7 +45,7 @@ fn test_traffic_keys_are_distinct_per_direction() {
         &client,
         &transcript,
     );
-    let server_shared = server.decrypt(&enc, &transcript);
+    let server_shared = server.decrypt(&enc, &transcript).expect("decrypt");
 
     let client_keys = derive_traffic_keys(&client_shared.ss, &transcript);
     let server_keys = derive_traffic_keys(&server_shared.ss, &transcript);
@@ -127,4 +127,27 @@ fn test_identity_sign_verify() {
 
     // Wrong message must fail.
     assert!(!id.verify(b"different message", &ml_sig, &p384_sig));
+}
+
+#[test]
+fn test_malformed_kem_ciphertext_returns_error_not_panic() {
+    let server = ServerKeys::generate();
+    let client = ClientKeys::generate();
+    let transcript = transcript_pair(&client.x25519_public(), &server.x25519_public());
+
+    let enc = phaos_crypto::Encapsulated {
+        kem_ct: vec![0xAB; 1088], // garbage ciphertext
+        x25519_pub: client.x25519_public(),
+    };
+    // ML-KEM decapsulation is implicitly-rejecting: a full-length but garbage
+    // ciphertext does NOT error — it yields a pseudorandom key (FIPS 204).
+    // What matters is it does NOT panic.
+    let _ = server.decrypt(&enc, &transcript);
+
+    // Short garbage KEM ciphertext (wrong length) must also return Err.
+    let enc2 = phaos_crypto::Encapsulated {
+        kem_ct: vec![0x00; 17],
+        x25519_pub: client.x25519_public(),
+    };
+    assert!(server.decrypt(&enc2, &transcript).is_err());
 }

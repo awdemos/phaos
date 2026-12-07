@@ -725,7 +725,6 @@ dependencies = [
  "clap",
  "phaos-core",
  "phaos-crypto",
- "phaos-proto",
  "sha2 0.10.9",
  "tokio",
 ]
