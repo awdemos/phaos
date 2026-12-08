@@ -1,8 +1,8 @@
 # phaos
 
-Performance-first, post-quantum-secure connection-oriented TCP/IP replacement for agent-to-agent machine communication.
+Phaos (φῶς, Greek for 'light') — performance-first, post-quantum-secure connection-oriented TCP/IP replacement for agent-to-agent machine communication.
 
-![phaos logo](assets/logo.png)
+<img src="assets/logo.png" alt="phaos logo" width="512">
 
 ## Project intent
 
