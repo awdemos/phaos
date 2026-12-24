@@ -1,28 +1,64 @@
 # phaos
 
-Phaos (φῶς, Greek for 'light') — performance-first, post-quantum-secure connection-oriented TCP/IP replacement for agent-to-agent machine communication.
+Phaos is an experimental connection-oriented transport for machine-to-machine traffic, written in Rust. It sends headered datagrams over UDP with replay detection and bounded retransmit, and its handshake combines classical and post-quantum key agreement so that payload confidentiality does not depend on a single hard problem.
 
-<img src="assets/logo.png" alt="phaos logo" width="512">
+## What it is for
 
-## Project intent
+Agent fleets, service meshes, and other machine-to-machine control planes where a shared overlay fabric is assumed. Phaos is not aimed at the public internet, and that environment is not validated or supported.
 
-Agent-to-agent machine traffic deserves a wire protocol that is both fast and
-post-quantum secure: a connection-oriented, QUIC-like datagram transport that
-defaults to FIPS-grade cryptography, designed for overlay networks (service
-meshes, agent fleets) where every hop is machine-to-machine.
+The name comes from φῶς, Greek for "light".
 
-## Design summary
+## Repository layout
 
-- **Wire protocol**: headered datagrams over UDP, with selective-ack + bounded
-  retransmit and replay detection (see `phaos-proto`).
-- **Handshake**: hybrid X25519 + ML-KEM-768 key exchange; HKDF traffic-key
-  derivation; ChaCha20-Poly1305 AEAD on the payload.
-- **Identity**: ML-DSA-87 (FIPS 204) + ECDSA P-384 signatures.
-- **CLI**: `phaos listen` / `phaos send` / `phaos bench`.
+The workspace root `Cargo.toml` declares four crates:
+
+| Crate | Contents |
+|-------|----------|
+| `phaos-core` | Frame encoding and the 16-byte header (`phaos-core/src/frame.rs`) |
+| `phaos-proto` | Connection state, reassembly, replay detection |
+| `phaos-crypto` | Key exchange, identity, AEAD, transcript hashing |
+| `phaos-cli` | The `phaos` command-line tool |
+
+## Build
+
+Phaos needs a Rust toolchain (edition 2021 workspace, resolver 2). From the repository root:
+
+```
+cargo build --release
+cargo test
+```
+
+The command-line binary is built from the `phaos-cli` crate and lands in `target/release/`. The examples below use the name `phaos`; substitute the full path to `target/release/phaos` if it is not on your `PATH`.
+
+Tests are per-crate integration tests: `phaos-core/tests/frame.rs`, `phaos-proto/tests/connection.rs`, `phaos-crypto/tests/handshake.rs`, and `phaos-cli/tests/loopback.rs`.
+
+## Usage
+
+Keys are ephemeral. Each invocation generates fresh key material at startup and never writes it to disk. `listen` prints its public material to stdout, and the sender has to be given that material explicitly, so there is no static or embedded identity.
+
+Terminal 1, the listener:
+
+```
+phaos listen --port 8080
+# x25519_pub_hex=... kem_ek_hex=...
+```
+
+Terminal 2, the sender, using the values printed above:
+
+```
+phaos send --to 127.0.0.1:8080 --message "hello" \
+  --receiver-x-pub <x25519_pub_hex> --receiver-kem-ek <kem_ek_hex>
+```
+
+Benchmark run:
+
+```
+phaos bench --mode loopback --iters 1000 --distance-m 100000
+```
 
 ## Wire format
 
-16-byte fixed header (all multi-byte integers big-endian):
+16-byte fixed header, all multi-byte integers big-endian. The offsets below are defined in `phaos-core/src/frame.rs`.
 
 | Offset | Size | Field |
 |--------|------|-------|
@@ -33,42 +69,18 @@ meshes, agent fleets) where every hop is machine-to-machine.
 | 12     | 2    | seq |
 | 14     | 2    | payload_len (max 1400) |
 
-Payload layout (encrypted section): `kem_ct (1088) || client_x25519_pub (32) || nonce (12) || ciphertext||tag`.
+Encrypted payload layout: `kem_ct (1088) || client_x25519_pub (32) || nonce (12) || ciphertext||tag`. The transcript that the AEAD key is derived over is built in `phaos-crypto/src/transcript.rs`.
 
-## Security posture
+## Cryptography
 
-- **Key exchange (1 PQ algorithm)**: ML-KEM-768 (FIPS 203), hybridized with
-  X25519 for defense in depth. No other PQ primitives are used.
-- **Identity signatures**: ML-DSA-87 (FIPS 204) + ECDSA P-384 (hybrid).
-- **AEAD**: ChaCha20-Poly1305.
-- **Not used**: Ed25519 — identity uses ML-DSA-87 + ECDSA P-384 instead.
+One list, since these primitives are the whole security story:
 
-## CLI
+- **Key agreement**: ML-KEM-768 (Module-Lattice Key Encapsulation Mechanism, FIPS 203), hybridized with X25519 elliptic-curve Diffie-Hellman so that a break in either one alone does not expose traffic.
+- **Traffic keys**: HKDF (HMAC-based key derivation function).
+- **Payload encryption**: ChaCha20-Poly1305, an AEAD (authenticated encryption with associated data) cipher.
+- **Identity signatures**: ML-DSA-87 (Module-Lattice Digital Signature Algorithm, FIPS 204) together with ECDSA P-384. Ed25519 is not used.
 
-```
-# terminal 1 — listener; prints the ephemeral receiver public material:
-phaos listen --port 8080
-# x25519_pub_hex=... kem_ek_hex=...
-
-# terminal 2 — sender; pass the printed public material:
-phaos send --to 127.0.0.1:8080 --message "hello" \
-  --receiver-x-pub <x25519_pub_hex> --receiver-kem-ek <kem_ek_hex>
-
-# bench (loopback + TCP baseline + labeled simulated speed-of-light floor):
-phaos bench --mode loopback --iters 1000 --distance-m 100000
-```
-
-All keys are ephemeral, generated per invocation, and never persisted.
-`listen` prints the ephemeral public material to stdout; the key material is
-never written to disk or transmitted. The sender must be given that public
-material explicitly — there is no static or embedded identity.
-
-## Deployment target
-
-Overlay networks: agent fleets, service meshes, and machine-to-machine control
-planes where a shared overlay fabric is assumed (not the public internet).
-
-## How benchmarks were measured
+## Benchmarks
 
 Reproduce with:
 
@@ -76,41 +88,34 @@ Reproduce with:
 phaos bench --mode loopback --iters 1000
 ```
 
-Real output (this machine, 1000 iterations):
+The phaos figures come from an in-process `listen`/`client_roundtrip` loop over UDP loopback that runs the real handshake and AEAD path. The TCP baseline uses `std::net::TcpStream` with the same iteration count.
 
-```
-mode=loopback iters=1000
-phaos p50=501.6us p99=786.7us mean=470.6us throughput=2125.1 msg/s
-tcp   p50=8.0us p99=20.8us mean=8.7us throughput=114346.9 msg/s
-distance_m=100000  simulated speed-of-light floor (simulated, NOT a measured result)
-one-way floor = 333.6 µs   round-trip floor = 667.1 µs (c = 299,792,458 m/s)
-```
+One sample run, on a single unspecified machine, is kept in `reports/adversarial-phaos-2026-12-06.md` along with the surrounding analysis. Treat the numbers as one unreplicated data point rather than a property of the protocol: on loopback the TCP baseline is far ahead, which is expected, since phaos pays for a handshake, framing, and encryption that a loopback TCP test does not.
 
-The phaos numbers come from an in-process `listen`/`client_roundtrip` loop over
-UDP loopback with the real handshake + AEAD path; the TCP baseline uses
-`std::net::TcpStream` with the same iteration count. The speed-of-light floor is
-a **simulated** number derived from `distance_m / c` — it assumes a real
-distance and a real propagation delay that do not exist on a loopback, and is
-labeled as such in every output. It is not a measured result.
+The `--distance-m` figure is a **simulated** speed-of-light floor computed as `distance_m / c` with c = 299,792,458 m/s. It assumes a real distance and real propagation delay that do not exist on a loopback, and every output labels it as simulated. It is not a measured result.
 
-## What v1 does
+## Scope of v1
 
-- Connection-oriented, header-framed datagrams with selective-ack, bounded
-  retransmit, and replay detection.
-- Hybrid X25519 + ML-KEM-768 key exchange; ChaCha20-Poly1305 traffic.
-- Identity signatures (ML-DSA-87 + ECDSA P-384) verified at the crypto layer.
-- Working CLI: `listen`, `send`, `bench` (loopback + simulated floor).
+Implemented:
 
-## What v1 does NOT do
+- Connection-oriented, header-framed datagrams with selective acknowledgement (retransmitting only the sequences the peer reports missing), bounded retransmit, and replay detection.
+- The hybrid X25519 + ML-KEM-768 handshake and ChaCha20-Poly1305 traffic protection described above.
+- Identity signatures verified at the crypto layer.
+- `listen`, `send`, and `bench` subcommands.
 
-- **No 0-RTT resumption** — no session resumption/0-RTT path in v1.
-- **No identity provisioning** — each invocation generates ephemeral key
-  material at startup and prints its public material; there is no real
-  provisioning flow, no static receiver identity, and no session resumption.
-- **No public-internet validation** — targeting overlay networks; the public
-  internet is not validated or supported.
-- **No fragmentation/reassembly across MTU** — payloads capped at 1400 bytes;
-  no fragmentation.
+Not implemented:
+
+- **No 0-RTT resumption.** 0-RTT (zero round-trip resumption) lets a returning client send data with its first flight; there is no session resumption path of any kind in v1.
+- **No identity provisioning.** Keys are generated per invocation and printed. There is no provisioning flow, no static receiver identity, and no way to pin a peer.
+- **No public-internet validation.** The target is a shared overlay, not the open internet.
+- **No fragmentation across MTU.** Payloads are capped at 1400 bytes, which fits inside a typical Ethernet MTU (maximum transmission unit) without fragmenting; there is no fragmentation logic.
+
+## Further reading
+
+- [Design spec](docs/superpowers/specs/2026-12-06-phaos-design.md)
+- [Implementation plan](docs/superpowers/plans/2026-12-06-phaos.md)
+- [Follow-up plan](docs/superpowers/plans/2026-12-06-phaos-followups.md)
+- [Adversarial review and benchmark notes](reports/adversarial-phaos-2026-12-06.md)
 
 ## License
 
