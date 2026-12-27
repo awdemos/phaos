@@ -1,12 +1,5 @@
 # phaos
 
-<!-- product-intro-video -->
-<a href="https://github.com/awdemos/phaos/releases/download/intro-video/awdemos-phaos-intro.mp4?v=3"><img src="https://github.com/awdemos/phaos/releases/download/intro-video/awdemos-phaos-preview.gif?v=3" alt="phaos intro video preview (click for full video with sound)" width="100%"></a>
-
-<p align="center"><a href="https://github.com/awdemos/phaos/releases/download/intro-video/awdemos-phaos-intro.mp4?v=3">Watch or download the intro video with sound (MP4)</a> | <a href="https://github.com/awdemos/phaos/releases/download/intro-video/awdemos-phaos-poster.jpg?v=3">Poster image</a></p>
-<!-- /product-intro-video -->
-
-
 Phaos is an experimental connection-oriented transport for machine-to-machine traffic, written in Rust. It sends headered datagrams over UDP with replay detection and bounded retransmit, and its handshake combines classical and post-quantum key agreement so that payload confidentiality does not depend on a single hard problem.
 
 ## What it is for
