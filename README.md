@@ -1,5 +1,7 @@
 # phaos
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 Phaos is an experimental connection-oriented transport for machine-to-machine traffic, written in Rust. It sends headered datagrams over UDP with replay detection and bounded retransmit, and its handshake combines classical and post-quantum key agreement so that payload confidentiality does not depend on a single hard problem.
 
 ## What it is for
